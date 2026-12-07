@@ -1,6 +1,6 @@
 {
   "name": "paseo-powerpack",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Git checkpoints with safe rewind & worktree forking, multi-repo GitHub PR inbox, and DAG multi-agent workflow pipelines for Paseo and Claude Code.",
   "license": "MIT",
   "author": "Umutcan Yılmaz <contact@umutcanyilmaz.com>",
