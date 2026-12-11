@@ -1,29 +1,13 @@
-import {
-  type PluginScreenProps,
-  openExternalUrl,
-  usePaseo,
-  useRpc,
-} from "@getpaseo/plugin/client";
+import { type PluginScreenProps, usePaseo, useRpc } from "@getpaseo/plugin/client";
 import { Icon, Loading, ScrollView, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { type PrItem, prsCheckoutWorktreeRpc, prsListRpc } from "../shared/prs";
 import { WORKFLOW_PROVIDERS } from "../shared/workflows";
-import { ActionButton, StatusBadge, formatIsoDate } from "./ui-helpers";
-
-function decisionTone(decision: string | null) {
-  switch (decision) {
-    case "APPROVED":
-      return "success" as const;
-    case "CHANGES_REQUESTED":
-      return "danger" as const;
-    case "REVIEW_REQUIRED":
-      return "warning" as const;
-    default:
-      return "muted" as const;
-  }
-}
+import { ForceCheckoutPrompt, type PendingForceCheckout } from "./ForceCheckoutPrompt";
+import { PrItemCard } from "./PrItemCard";
+import { ActionButton } from "./ui-helpers";
 
 export function PrInboxScreen({ theme, layout, navigation }: PluginScreenProps) {
   const paseo = usePaseo();
@@ -33,6 +17,7 @@ export function PrInboxScreen({ theme, layout, navigation }: PluginScreenProps) 
 
   const [filterText, setFilterText] = useState("");
   const [reviewProvider, setReviewProvider] = useState("claude");
+  const [pendingForce, setPendingForce] = useState<PendingForceCheckout | null>(null);
 
   const prsQuery = useQuery({
     queryKey: ["powerpack", "prs"],
@@ -40,13 +25,22 @@ export function PrInboxScreen({ theme, layout, navigation }: PluginScreenProps) 
   });
 
   const checkoutMutation = useMutation({
-    mutationFn: async (input: { pr: PrItem; launchReviewAgent: boolean }) => {
+    mutationFn: async (input: {
+      pr: PrItem;
+      launchReviewAgent: boolean;
+      forceResetBranch?: boolean;
+    }) => {
       const result = await checkoutWorktree({
         repoPath: input.pr.repoPath,
         prNumber: input.pr.number,
         launchReviewAgent: input.launchReviewAgent,
         provider: reviewProvider,
+        forceResetBranch: input.forceResetBranch,
       });
+
+      if (result.requiresForceConfirmation) {
+        return { input, result, openedWorkspaceId: null };
+      }
 
       let openedWorkspaceId: string | null = null;
       try {
@@ -56,9 +50,24 @@ export function PrInboxScreen({ theme, layout, navigation }: PluginScreenProps) 
         // worktree still checked out on daemon even if workspace open fails
       }
 
-      return { result, openedWorkspaceId };
+      return { input, result, openedWorkspaceId };
     },
-    onSuccess: ({ result, openedWorkspaceId }) => {
+    onSuccess: ({ input, result, openedWorkspaceId }) => {
+      if (result.requiresForceConfirmation) {
+        setPendingForce({
+          pr: input.pr,
+          launchReviewAgent: input.launchReviewAgent,
+          worktreePath: result.worktreePath,
+          branch: result.branch,
+          checkoutError: result.message,
+        });
+        toast.show("Checkout stopped: confirm before resetting worktree branch.", {
+          variant: "warning",
+        });
+        return;
+      }
+
+      setPendingForce(null);
       toast.show(result.message, { variant: "success" });
       if (result.agentId && navigation) {
         navigation.openAgent({ agentId: result.agentId });
@@ -120,6 +129,22 @@ export function PrInboxScreen({ theme, layout, navigation }: PluginScreenProps) 
           onPress={() => void prsQuery.refetch()}
         />
       </View>
+
+      {pendingForce ? (
+        <ForceCheckoutPrompt
+          pending={pendingForce}
+          theme={theme}
+          isSubmitting={checkoutMutation.isPending}
+          onCancel={() => setPendingForce(null)}
+          onConfirm={() =>
+            checkoutMutation.mutate({
+              pr: pendingForce.pr,
+              launchReviewAgent: pendingForce.launchReviewAgent,
+              forceResetBranch: true,
+            })
+          }
+        />
+      ) : null}
 
       <View
         style={{
@@ -221,76 +246,17 @@ export function PrInboxScreen({ theme, layout, navigation }: PluginScreenProps) 
       ) : (
         <View style={{ gap: 10 }}>
           {filteredPrs.map((pr) => (
-            <View
+            <PrItemCard
               key={`${pr.repoPath}#${pr.number}`}
-              style={{
-                padding: 14,
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: theme.colors.border,
-                backgroundColor: theme.colors.surface1,
-                gap: 8,
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  flexWrap: "wrap",
-                  gap: 8,
-                }}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <StatusBadge label={pr.repoName} tone="info" theme={theme} />
-                  <Text style={{ color: theme.colors.foreground, fontSize: 15, fontWeight: "700" }}>
-                    #{pr.number} {pr.title}
-                  </Text>
-                </View>
-                {pr.reviewDecision ? (
-                  <StatusBadge
-                    label={pr.reviewDecision}
-                    tone={decisionTone(pr.reviewDecision)}
-                    theme={theme}
-                  />
-                ) : null}
-              </View>
-
-              <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
-                branch: {pr.headRefName || "unknown"} | author: @{pr.authorLogin} | updated:{" "}
-                {formatIsoDate(pr.updatedAt)}
-              </Text>
-
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                <ActionButton
-                  label="Worktree Checkout"
-                  icon="GitBranch"
-                  theme={theme}
-                  disabled={checkoutMutation.isPending}
-                  onPress={() => checkoutMutation.mutate({ pr, launchReviewAgent: false })}
-                />
-                <ActionButton
-                  label={`Worktree + ${reviewProvider} Review`}
-                  icon="Play"
-                  variant="primary"
-                  theme={theme}
-                  disabled={checkoutMutation.isPending}
-                  onPress={() => checkoutMutation.mutate({ pr, launchReviewAgent: true })}
-                />
-                {pr.url ? (
-                  <ActionButton
-                    label="Open on GitHub"
-                    icon="ExternalLink"
-                    theme={theme}
-                    onPress={() => {
-                      void openExternalUrl(pr.url).catch((err) => {
-                        toast.error(err instanceof Error ? err.message : "Failed to open URL");
-                      });
-                    }}
-                  />
-                ) : null}
-              </View>
-            </View>
+              pr={pr}
+              theme={theme}
+              reviewProvider={reviewProvider}
+              isPending={checkoutMutation.isPending}
+              onCheckout={(launchReviewAgent) =>
+                checkoutMutation.mutate({ pr, launchReviewAgent })
+              }
+              onOpenError={(msg) => toast.error(msg)}
+            />
           ))}
         </View>
       )}

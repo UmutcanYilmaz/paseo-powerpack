@@ -6,6 +6,8 @@
 
 **Git checkpoints with safe rewind & worktree forking, multi-repo GitHub PR inbox, and DAG multi-agent workflow pipelines for [Paseo](https://github.com/getpaseo/paseo) and Claude Code.**
 
+![Paseo Powerpack Checkpoints & Fork Panel](assets/screenshot.png)
+
 ## Features
 
 1. **Non-Destructive Git Checkpoints (`refs/paseo-checkpoints/`)**
@@ -15,7 +17,7 @@
 
 2. **Multi-Repo GitHub Pull Request Inbox**
    - Discovers local Git repositories across `~/Projects`, `~/projects`, or custom `PASEO_PROJECTS_DIRS` and queries open PRs via `gh`.
-   - One-click sibling worktree checkout with optional automatic review-agent launch.
+   - Safe sibling worktree checkout that stops on checkout conflicts and asks for explicit confirmation showing the target worktree before resetting any branch, with optional automatic review-agent launch.
 
 3. **DAG Multi-Stage Agent Workflow Pipelines**
    - Orchestrates asynchronous multi-agent pipelines (`claude`, `codex`, `opencode-acp`, `mistral-vibe`, `antigravity`) according to stage dependency graphs (`dependsOn`), forwarding upstream stage outputs into downstream prompts.

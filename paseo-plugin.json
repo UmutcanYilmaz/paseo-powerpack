@@ -2,7 +2,10 @@
   "id": "paseo-powerpack",
   "name": "Paseo Powerpack",
   "description": "Git checkpoints with safe rewind and worktree forking, a multi-repo GitHub pull request inbox, and multi-stage agent workflow pipelines.",
-  "media": [],
+  "media": [
+    "assets/screenshot.png",
+    "assets/workflows.png"
+  ],
   "requirements": {
     "paseo": ">=0.18.2"
   }

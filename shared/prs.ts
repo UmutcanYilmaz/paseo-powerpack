@@ -34,11 +34,13 @@ export const prsCheckoutWorktreeRpc = defineRpc({
     prNumber: z.number().int().positive(),
     launchReviewAgent: z.boolean().optional(),
     provider: z.string().min(1).optional(),
+    forceResetBranch: z.boolean().optional(),
   }),
   output: z.object({
     worktreePath: z.string(),
     branch: z.string().nullable(),
     agentId: z.string().nullable(),
+    requiresForceConfirmation: z.boolean(),
     message: z.string(),
   }),
 });
